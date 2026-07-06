@@ -1,0 +1,32 @@
+# Vault dynamic DB credentials — active only under the 'vault' profile.
+# Run with: -Dspring.profiles.active=vault  (plus your normal profiles)
+# Vault issues a short-lived DB user for gateway_db; no static password is stored anywhere.
+spring:
+  config:
+    import: "vault://"
+  cloud:
+    vault:
+      enabled: true
+      uri: ${VAULT_ADDR:https://vault:8200}
+      authentication: ${VAULT_AUTH:TOKEN}
+      token: ${VAULT_TOKEN:}
+      kubernetes:
+        role: gateway-service
+        kubernetes-path: kubernetes
+      database:
+        enabled: true
+        role: gateway-role
+        backend: database
+      kv:
+        enabled: true
+        backend: secret
+        default-context: application
+      fail-fast: true
+  # Redis password is read from Vault KV (secret/application: spring.data.redis.password)
+  datasource:
+    # username/password are injected by Vault at runtime (not set here)
+    url: jdbc:postgresql://${DB_HOST:postgres-gateway}:${DB_PORT:5432}/${DB_NAME:gateway_db}?sslmode=${DB_SSLMODE:verify-full}&stringtype=unspecified
+    hikari:
+      # keep pooled connections shorter than Vault's credential TTL so rotation is seamless
+      max-lifetime: 1800000      # 30 min
+      keepalive-time: 300000

@@ -1,0 +1,142 @@
+spring:
+  cloud:
+    vault:
+      enabled: false   # Vault off by default; the 'vault' profile turns it on
+  application:
+    name: api-gateway-management-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:gateway_db}?stringtype=unspecified
+    username: ${DB_USER:gateway_user}
+    password: ${DB_PASS:gateway_pass}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 10
+          min-idle: 2
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    security:
+      protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+    properties:
+      sasl.mechanism: ${KAFKA_SASL_MECHANISM:}
+      sasl.jaas.config: ${KAFKA_SASL_JAAS_CONFIG:}
+    ssl:
+      trust-store-location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+      trust-store-password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+    consumer:
+      group-id: gateway-consumer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: java.util.HashMap
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
+    validate-on-migrate: false   # applied migrations may be tweaked across versions; skip checksum validation (out-of-order + idempotent seeds make this safe)
+    out-of-order: true
+    clean-disabled: true
+
+server:
+  port: 8125
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      service: api-gateway-management-service
+  tracing:
+    sampling:
+      probability: 1.0
+
+otel:
+  sdk:
+    disabled: ${OTEL_SDK_DISABLED:true}
+  exporter:
+    otlp:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://${JAEGER_HOST:jaeger}:4317}
+  service:
+    name: api-gateway-management-service
+  sampling:
+    ratio: 1.0
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      fast:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        minimum-number-of-calls: 5
+      slow:
+        sliding-window-size: 20
+        failure-rate-threshold: 30
+        wait-duration-in-open-state: 30s
+        minimum-number-of-calls: 5
+    instances:
+      gateway.redis:
+        base-config: fast
+      gateway.db:
+        base-config: slow
+
+# Gateway-specific configuration
+gateway:
+  base-url: ${GATEWAY_BASE_URL:https://api.enterprise.security}
+  traffic:
+    retention-days: 30          # keep traffic stats for 30 days
+    cleanup-interval-hours: 24  # cleanup every 24 hours
+  routing:
+    reload-cache-ttl-seconds: 30
+    max-routes-per-tenant: 1000
+    max-policies-per-tenant: 200
+
+logging:
+  level:
+    com.enterprise.security: INFO
+    org.springframework.security: WARN
+    org.apache.kafka: WARN
+    org.flywaydb: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+app:
+  version: 1.0.0
+  environment: ${APP_ENV:development}
